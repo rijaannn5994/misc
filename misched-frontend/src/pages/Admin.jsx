@@ -34,8 +34,13 @@ export default function Admin() {
   const [isEditing, setIsEditing] = useState(false);
   const [editId, setEditId] = useState(null);
 
-  // Form states - Security Center (Forgot Password)
+  // Form states - Enrollment (Restored!)
+  const [enrollStudentId, setEnrollStudentId] = useState("");
+  const [enrollModuleId, setEnrollModuleId] = useState("");
+
+  // Form states - Security Center
   const [resetUserId, setResetUserId] = useState("");
+  const [resetEmail, setResetEmail] = useState(""); // Restored!
   const [resetPassword, setResetPassword] = useState("");
 
   // Form states - Notifications
@@ -53,11 +58,12 @@ export default function Admin() {
         api.get("/admin/staff"),
         api.get("/admin/students"),
         api.get("/lectures"),
-        api.get("/admin/analytics")
+        api.get("/admin/analytics").catch(() => ({ data: null })) 
       ]);
 
       setModules(m.data); setStaff(s.data); setStudents(st.data); 
-      setLectures(lecs.data); setAnalytics(analyticsData.data);
+      setLectures(lecs.data); 
+      if(analyticsData.data) setAnalytics(analyticsData.data);
 
       if (m.data.length && !lecModuleId && !isEditing) setLecModuleId(String(m.data[0].id));
       if (s.data.length && !lecStaffId && !isEditing) setLecStaffId(String(s.data[0].id));
@@ -73,6 +79,17 @@ export default function Admin() {
 
   function showTempMsg(message) { setMsg(message); setErr(""); setTimeout(() => setMsg(""), 3000); }
   function showTempErr(error) { setErr(error); setMsg(""); setTimeout(() => setErr(""), 3000); }
+
+  // Smarter Error Handler to tell you EXACTLY what is breaking
+  function handleApiError(errorObj, fallbackMessage) {
+      if (!errorObj.response) {
+          showTempErr("Network Error: Cannot reach the backend database.");
+      } else if (typeof errorObj.response.data?.detail === "string") {
+          showTempErr(errorObj.response.data.detail);
+      } else {
+          showTempErr(fallbackMessage);
+      }
+  }
 
   function setDuration(minutes) {
     if (!lecStart) return showTempErr("Please select a Start Time first."); 
@@ -91,7 +108,7 @@ export default function Admin() {
       link.href = url; link.setAttribute("download", "attendance_report.csv");
       document.body.appendChild(link); link.click(); link.parentNode.removeChild(link);
       showTempMsg("Download started! ✅");
-    } catch (e) { showTempErr("Failed to download CSV file."); }
+    } catch (e) { handleApiError(e, "Failed to download CSV file."); }
   }
 
   // --- Submissions ---
@@ -102,7 +119,9 @@ export default function Admin() {
       setNewUserName(""); setNewUserEmail(""); setNewUserPassword("");
       showTempMsg(`${newUserRole === 'staff' ? 'Staff' : 'Student'} account created ✅`);
       await refresh();
-    } catch (e2) { showTempErr(e2?.response?.data?.detail || "Failed to create user"); }
+    } catch (e2) { 
+        handleApiError(e2, "Failed to create user."); 
+    }
   }
 
   async function addModule(e) {
@@ -110,7 +129,17 @@ export default function Admin() {
     try {
       await api.post("/admin/modules", { module_name, module_code });
       setModuleName(""); setModuleCode(""); showTempMsg("Module created ✅"); await refresh();
-    } catch (e2) { showTempErr(e2?.response?.data?.detail || "Failed to create module"); }
+    } catch (e2) { handleApiError(e2, "Failed to create module."); }
+  }
+
+  // Restored Function!
+  async function enrollStudent(e) {
+    e.preventDefault(); clearMessages();
+    try {
+      const res = await api.post("/admin/enroll", { student_id: Number(enrollStudentId), module_id: Number(enrollModuleId) });
+      showTempMsg(res.data?.message || "Student Enrolled Successfully ✅");
+      setEnrollStudentId(""); setEnrollModuleId("");
+    } catch (e2) { handleApiError(e2, "Failed to enroll student"); }
   }
 
   async function handleSubmitLecture(e) {
@@ -129,7 +158,7 @@ export default function Admin() {
       }
       setProfessorName(""); setLecRoomName(""); setLecDate(""); setLecStart(""); setLecEnd("");
       await refresh();
-    } catch (e2) { showTempErr(e2?.response?.data?.detail || `Failed to ${isEditing ? 'update' : 'create'} lecture`); }
+    } catch (e2) { handleApiError(e2, `Failed to ${isEditing ? 'update' : 'create'} lecture`); }
   }
 
   function startEdit(l) {
@@ -155,17 +184,18 @@ export default function Admin() {
       showTempMsg("Lecture removed successfully ✅");
       if (isEditing && editId === id) cancelEdit();
       await refresh();
-    } catch (e2) { showTempErr("Failed to remove lecture."); }
+    } catch (e2) { handleApiError(e2, "Failed to remove lecture."); }
   }
 
   async function handleResetPassword(e) {
     e.preventDefault();
-    if (!resetUserId || !resetPassword) return showTempErr("Please select a user and enter a new password.");
+    if (!resetUserId || !resetPassword || !resetEmail) return showTempErr("Please select a user and enter a new email/password.");
     try {
-      await api.put(`/admin/users/${resetUserId}/password`, { new_password: resetPassword });
-      showTempMsg("Password reset successfully ✅");
-      setResetUserId(""); setResetPassword("");
-    } catch (e2) { showTempErr("Failed to reset password."); }
+      await api.put(`/admin/users/${resetUserId}/credentials`, { new_email: resetEmail, new_password: resetPassword });
+      showTempMsg("Credentials updated successfully ✅");
+      setResetUserId(""); setResetEmail(""); setResetPassword("");
+      await refresh();
+    } catch (e2) { handleApiError(e2, "Failed to update credentials."); }
   }
 
   function handleSendNotification(e) {
@@ -257,6 +287,23 @@ export default function Admin() {
                   <label style={styles.label}>Module Code</label>
                   <input style={styles.input} value={module_code} onChange={(e) => setModuleCode(e.target.value)} required />
                   <button style={styles.btnPrimary} type="submit">Create Module</button>
+                </form>
+
+                {/* Restored Enroll Student Form! */}
+                <form onSubmit={enrollStudent} style={{...styles.card, borderTop: "4px solid #10b981"}}>
+                  <h3 style={styles.boxTitle}>Enroll Student</h3>
+                  <label style={styles.label}>Select Student</label>
+                  <select style={styles.input} value={enrollStudentId} onChange={(e) => setEnrollStudentId(e.target.value)} required>
+                    <option value="">-- Choose Student --</option>
+                    {students.map(st => <option key={st.id} value={st.id}>{st.name} ({st.email})</option>)}
+                  </select>
+                  
+                  <label style={styles.label}>Select Module</label>
+                  <select style={styles.input} value={enrollModuleId} onChange={(e) => setEnrollModuleId(e.target.value)} required>
+                    <option value="">-- Choose Module --</option>
+                    {modules.map(m => <option key={m.id} value={m.id}>{m.module_name} ({m.module_code})</option>)}
+                  </select>
+                  <button style={{...styles.btnPrimary, backgroundColor: "#10b981"}} type="submit">Enroll Student</button>
                 </form>
               </div>
 
@@ -482,12 +529,30 @@ export default function Admin() {
                 <h3 style={{...styles.boxTitle, color: "#000", display: "flex", alignItems: "center", gap: "8px", marginBottom: "24px"}}>
                   🔑 Manual Password Reset
                 </h3>
+                {/* Restored updated password form! */}
                 <form onSubmit={handleResetPassword}>
-                  <select style={styles.input} value={resetUserId} onChange={(e) => setResetUserId(e.target.value)} required>
-                    <option value="">Select User</option>
+                  <label style={styles.label}>SELECT USER</label>
+                  <select 
+                    style={styles.input} 
+                    value={resetUserId} 
+                    onChange={(e) => {
+                      setResetUserId(e.target.value);
+                      const selectedUser = [...staff, ...students].find(u => String(u.id) === e.target.value);
+                      if (selectedUser) setResetEmail(selectedUser.email);
+                      else setResetEmail("");
+                    }} 
+                    required
+                  >
+                    <option value="">-- Choose User --</option>
                     {[...staff, ...students].map(u => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
                   </select>
-                  <input style={styles.input} type="password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="New Password" required />
+
+                  <label style={styles.label}>NEW EMAIL</label>
+                  <input style={styles.input} type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="user@example.com" required />
+
+                  <label style={styles.label}>NEW PASSWORD</label>
+                  <input style={styles.input} type="password" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} placeholder="Enter new password" required />
+                  
                   <button type="submit" style={styles.btnPrimary}>Reset Password</button>
                 </form>
               </div>
@@ -500,11 +565,8 @@ export default function Admin() {
   );
 }
 
-// Ensure the font 'Inter' is loaded in your index.html or App.css for best results
 const styles = {
   layout: { display: "flex", minHeight: "100vh", backgroundColor: "#f8fafc", fontFamily: "'Inter', sans-serif" },
-  
-  // --- Sidebar ---
   sidebar: { width: "260px", backgroundColor: "#ffffff", borderRight: "1px solid #e2e8f0", display: "flex", flexDirection: "column", padding: "24px 16px", position: "fixed", height: "100vh", boxSizing: "border-box", justifyContent: "space-between" },
   sidebarBrand: { display: "flex", alignItems: "center", gap: "12px", fontSize: "20px", fontWeight: "800", color: "#111827", margin: "0 0 32px 10px" },
   brandIcon: { width: "36px", height: "36px", backgroundColor: "#5b5ced", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center" },
@@ -513,28 +575,20 @@ const styles = {
   navActive: { display: "flex", alignItems: "center", padding: "12px 16px", borderRadius: "10px", border: "none", backgroundColor: "#eef2ff", color: "#4f46e5", fontWeight: "600", cursor: "pointer", fontSize: "15px", transition: "0.2s" },
   navIcon: { marginRight: "12px", fontSize: "18px" },
   logoutBtn: { display: "flex", alignItems: "center", padding: "12px 16px", borderRadius: "10px", border: "none", backgroundColor: "transparent", color: "#ef4444", fontWeight: "600", cursor: "pointer", fontSize: "15px", transition: "0.2s" },
-  
-  // --- Main Content ---
   mainContent: { marginLeft: "260px", flex: 1, padding: "40px 48px", boxSizing: "border-box", maxWidth: "1400px" },
   headerSection: { marginBottom: "32px" },
   pageTitle: { margin: "0 0 4px 0", fontSize: "28px", fontWeight: "800", color: "#0f172a" },
   subtitle: { margin: 0, color: "#64748b", fontSize: "15px" },
-  
-  // --- Layouts & Cards ---
   gridContainer: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(450px, 1fr))", gap: "24px" },
   column: { display: "flex", flexDirection: "column", gap: "24px" },
   card: { backgroundColor: "#fff", padding: "32px", borderRadius: "16px", border: "1px solid #f1f5f9", boxShadow: "0 4px 6px -1px rgba(0,0,0,0.02)" },
   boxTitle: { margin: "0 0 20px 0", fontSize: "18px", fontWeight: "700", color: "#0f172a" },
-  
-  // --- Forms ---
   label: { display: "block", fontSize: "13px", fontWeight: "700", color: "#64748b", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "0.5px" },
   input: { width: "100%", padding: "12px 16px", borderRadius: "10px", border: "1px solid #e2e8f0", marginBottom: "20px", boxSizing: "border-box", fontSize: "14px", color: "#0f172a", outline: "none" },
   formRow: { display: "flex", gap: "16px", marginBottom: "4px" },
   btnPrimary: { width: "100%", backgroundColor: "#5b5ced", color: "#fff", border: "none", padding: "14px", borderRadius: "10px", fontWeight: "700", cursor: "pointer", transition: "0.2s", fontSize: "15px" },
   durationBtn: { flex: 1, padding: "10px", borderRadius: "8px", border: "1px solid #e2e8f0", backgroundColor: "#f8fafc", cursor: "pointer", fontSize: "13px", fontWeight: "600", color: "#475569", transition: "0.2s" },
   cancelLink: { background: "none", border: "none", color: "#64748b", textDecoration: "underline", cursor: "pointer", fontSize: "14px", fontWeight: "600" },
-  
-  // --- Lists & Badges ---
   listItem: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px", borderBottom: "1px solid #f1f5f9" },
   directoryCard: { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px", border: "1px solid #f1f5f9", borderRadius: "12px", backgroundColor: "#fafafa" },
   listItemTitle: { margin: "0 0 4px 0", fontSize: "15px", fontWeight: "700", color: "#0f172a" },
@@ -543,8 +597,6 @@ const styles = {
   badgeStudent: { backgroundColor: "#dcfce7", color: "#10b981", padding: "4px 12px", borderRadius: "999px", fontSize: "11px", fontWeight: "800", letterSpacing: "0.5px" },
   editBtn: { padding: "6px 12px", borderRadius: "6px", border: "1px solid #e2e8f0", backgroundColor: "#fff", color: "#475569", cursor: "pointer", fontSize: "12px", fontWeight: "600" },
   deleteBtn: { padding: "6px 12px", borderRadius: "6px", border: "1px solid #fecaca", backgroundColor: "#fef2f2", color: "#ef4444", cursor: "pointer", fontSize: "12px", fontWeight: "600" },
-  
-  // --- Analytics & Security Tabs ---
   exportBtn: { padding: "10px 16px", borderRadius: "8px", border: "1px solid #e2e8f0", backgroundColor: "#fff", fontWeight: "600", cursor: "pointer", fontSize: "14px", color: "#0f172a" },
   statGrid: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "24px", marginTop: "24px" },
   analyticsCard: { padding: "32px", borderRadius: "16px", color: "white", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1)", display: "flex", flexDirection: "column", justifyContent: "center" },
@@ -553,8 +605,6 @@ const styles = {
   largeBlackBtn: { backgroundColor: "#0f172a", color: "white", padding: "16px 32px", borderRadius: "12px", border: "none", fontWeight: "700", cursor: "pointer", fontSize: "16px", boxShadow: "0 4px 6px -1px rgba(0,0,0,0.1)" },
   typeBtn: { flex: 1, padding: "12px", borderRadius: "8px", border: "1px solid #e2e8f0", backgroundColor: "#fff", color: "#64748b", fontWeight: "600", cursor: "pointer", transition: "0.2s" },
   typeBtnActive: { backgroundColor: "#5b5ced", color: "white", borderColor: "#5b5ced" },
-  
-  // --- Alerts ---
   successAlert: { padding: "12px 16px", borderRadius: "8px", backgroundColor: "#dcfce7", color: "#166534", fontWeight: "600", fontSize: "14px", display: "inline-block" },
   errorAlert: { padding: "12px 16px", borderRadius: "8px", backgroundColor: "#fee2e2", color: "#991b1b", fontWeight: "600", fontSize: "14px", display: "inline-block" },
 };

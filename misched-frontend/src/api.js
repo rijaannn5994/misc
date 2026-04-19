@@ -1,12 +1,12 @@
-import axios from "axios";
-import { getToken } from "./auth";
+import axios from 'axios';
+import { getToken } from './auth';
 
 export const api = axios.create({
-  // Point to your FastAPI backend port
-  baseURL: "http://127.0.0.1:8000", 
+  // REPLACE THE NUMBERS BELOW WITH YOUR COMPUTER'S EXACT IP ADDRESS
+  baseURL: 'http://192.168.1.15:8000', 
 });
 
-export const getTomorrowAlerts = async () => {
+export const getTomorrowAlerts = async () => {  
     try {
         // Change the URL if your backend runs on a specific port, e.g., http://localhost:8000/api/alerts
         const response = await fetch('http://localhost:8000/api/alerts'); 

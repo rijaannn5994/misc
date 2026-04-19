@@ -13,6 +13,9 @@ export default function Staff() {
 
   const [lectures, setLectures] = useState([]);
   const [students, setStudents] = useState([]);
+  
+  // FIX: Added the missing alerts variable here!
+  const [alerts, setAlerts] = useState([]);
 
   const [selectedLectureId, setSelectedLectureId] = useState("");
   const [attendanceRecords, setAttendanceRecords] = useState({});
@@ -20,9 +23,11 @@ export default function Staff() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [lecsRes, stuRes] = await Promise.all([
+        // FIX: Added the api call to fetch the alerts
+        const [lecsRes, stuRes, alertsRes] = await Promise.all([
           api.get("/staff/lectures"),
           api.get("/staff/students"),
+          api.get("/alerts").catch(() => ({ data: { alerts: [] } })) // Catch just in case alerts fail
         ]);
 
         setLectures(lecsRes.data);
@@ -30,6 +35,11 @@ export default function Staff() {
           setSelectedLectureId(String(lecsRes.data[0].id));
 
         setStudents(stuRes.data);
+        
+        if (alertsRes.data?.alerts) {
+            setAlerts(alertsRes.data.alerts);
+        }
+        
       } catch (error) {
         setErr("Failed to load dashboard data.");
       }
@@ -41,11 +51,13 @@ export default function Staff() {
     logout();
     nav("/");
   }
+  
   function showTempMsg(message) {
     setMsg(message);
     setErr("");
     setTimeout(() => setMsg(""), 3000);
   }
+  
   function showTempErr(error) {
     setErr(error);
     setMsg("");
@@ -63,17 +75,14 @@ export default function Staff() {
           const lat = position.coords.latitude;
           const lng = position.coords.longitude;
 
-          // 2. (Optional) Check if they are near the university coordinates here
-          // Example university coords: 51.5074, -0.1278
           console.log(`User is at Lat: ${lat}, Lng: ${lng}`);
 
-          // 3. Proceed with marking attendance
           try {
             await api.post("/attendance/mark", {
               lecture_id: Number(selectedLectureId),
               student_id: Number(studentId),
               status: statusName,
-              latitude: lat, // Send to backend for verification
+              latitude: lat, 
               longitude: lng,
             });
 
@@ -87,9 +96,7 @@ export default function Staff() {
           }
         },
         (error) => {
-          showTempErr(
-            "Location access denied. Please enable GPS to mark attendance.",
-          );
+          showTempErr("Location access denied. Please enable GPS to mark attendance.");
         },
       );
     } else {
@@ -148,67 +155,65 @@ export default function Staff() {
         </div>
 
         {tab === "dashboard" && (
-          <div style={styles.card}>
-            <h3 style={styles.cardTitle}>Your Assigned Lectures</h3>
-            {lectures.length === 0 ? (
-              <p style={{ color: "#64748b" }}>
-                No lectures assigned to you yet.
-              </p>
-            ) : (
-              <div style={styles.grid}>
-                {lectures.map((l) => (
-                  <div key={l.id} style={styles.lectureCard}>
-                    <h4 style={styles.lectureTitle}>
-                      Lecture #{l.id} — {l.professor_name}
-                    </h4>
-                    <div style={styles.lectureInfo}>
-                      <strong>Module ID:</strong> {l.module_id} •{" "}
-                      <strong>Room:</strong> {l.room_name}
-                    </div>
-                    <div style={styles.lectureTime}>
-                      🕒{" "}
-                      {new Date(l.start_time).toLocaleString([], {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}{" "}
-                      ➝{" "}
-                      {new Date(l.end_time).toLocaleTimeString([], {
-                        timeStyle: "short",
-                      })}
-                    </div>
-                  </div>
-                ))}
+          <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+              
+            {/* The Alerts now render perfectly because the variable exists */}
+            {alerts.length > 0 && (
+              <div style={styles.alertBanner}>
+                <span style={{ fontSize: "24px", marginRight: "15px" }}>📍</span>
+                <div>
+                  <strong style={{ fontSize: "18px", display: "block", marginBottom: "5px" }}>
+                    Location Reminder for Tomorrow
+                  </strong>
+                  <span style={{ display: "block", marginBottom: "8px" }}>
+                    You have {alerts.length} class(es) scheduled. Please head to:
+                  </span>
+                  <ul style={{ margin: 0, paddingLeft: "20px", fontWeight: "600", color: "#856404" }}>
+                    {alerts.map((a) => (
+                      <li key={a.id}>
+                        Room {a.room} at{" "}
+                        {new Date(a.start_time).toLocaleTimeString([], {
+                          timeStyle: "short",
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             )}
-          </div>
-        )}
 
-        {alerts.length > 0 && (
-          <div style={styles.alertBanner}>
-            <span style={{ fontSize: "24px", marginRight: "15px" }}>📍</span>
-            <div>
-              <strong
-                style={{
-                  fontSize: "18px",
-                  display: "block",
-                  marginBottom: "5px",
-                }}
-              >
-                Location Reminder for Tomorrow
-              </strong>
-              <span style={{ display: "block", marginBottom: "8px" }}>
-                You have {alerts.length} class(es) scheduled. Please head to:
-              </span>
-              <ul style={{ margin: 0, paddingLeft: "20px", fontWeight: "600" }}>
-                {alerts.map((a) => (
-                  <li key={a.id}>
-                    Room {a.room} at{" "}
-                    {new Date(a.start_time).toLocaleTimeString([], {
-                      timeStyle: "short",
-                    })}
-                  </li>
-                ))}
-              </ul>
+            <div style={styles.card}>
+              <h3 style={styles.cardTitle}>Your Assigned Lectures</h3>
+              {lectures.length === 0 ? (
+                <p style={{ color: "#64748b" }}>
+                  No lectures assigned to you yet.
+                </p>
+              ) : (
+                <div style={styles.grid}>
+                  {lectures.map((l) => (
+                    <div key={l.id} style={styles.lectureCard}>
+                      <h4 style={styles.lectureTitle}>
+                        Lecture #{l.id} — {l.professor_name}
+                      </h4>
+                      <div style={styles.lectureInfo}>
+                        <strong>Module ID:</strong> {l.module_id} •{" "}
+                        <strong>Room:</strong> {l.room_name}
+                      </div>
+                      <div style={styles.lectureTime}>
+                        🕒{" "}
+                        {new Date(l.start_time).toLocaleString([], {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        })}{" "}
+                        ➝{" "}
+                        {new Date(l.end_time).toLocaleTimeString([], {
+                          timeStyle: "short",
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -216,7 +221,7 @@ export default function Staff() {
         {tab === "attendance" && (
           <div style={{ ...styles.card, padding: "24px" }}>
             <div style={styles.attendanceHeader}>
-              <h3 style={styles.cardTitle}>Class Roster</h3>
+              <h3 style={styles.cardTitle}>Class Attendence</h3>
               <div style={{ minWidth: "250px" }}>
                 <select
                   style={styles.selectInput}
@@ -421,6 +426,17 @@ const styles = {
   },
   subtitle: { margin: 0, color: "#6b7280" },
 
+  // FIX: Added the missing alertBanner style!
+  alertBanner: { 
+    padding: '16px', 
+    backgroundColor: '#fff3cd', 
+    color: '#856404', 
+    borderRadius: '8px', 
+    border: '1px solid #ffeeba', 
+    display: 'flex', 
+    alignItems: 'flex-start', 
+    boxShadow: '0 2px 4px rgba(0,0,0,0.05)' 
+  },
   alertContainer: { minHeight: "50px", marginBottom: "10px" },
   alert: {
     padding: "12px 16px",
